@@ -8,12 +8,14 @@ BarRivals is a private sports predictions and trivia app for a small group. Vers
 - `src/demo.ts` owns initial demo data and browser persistence. The React UI in `src/App.tsx` checks the simulated actor against current state before applying an action. In browsers supporting Web Locks, writes from demo tabs serialize and reread the persisted state under the lock.
 - `public/` holds offline assets, manifest and the service worker template. `scripts/precache.mjs` fingerprints and precaches the production build. The preview server is the entry point for PWA verification.
 - `tests/game.test.mjs` covers acceptance limits and deadlines, result inversion and overlapping outcomes, corrections, and trivia deadlines and scoring.
+- Private Vite mode loads `src/PrivateApp.tsx` after a separate entry check and uses `supabase/functions/nfl-live/` for NFLMeta. Keep the default production and GitHub Pages builds credential-free. Only David’s verified Supabase user may read the feed through the function.
 
 ## Requirements to preserve
 
 - David alone starts and ends games, locks NFL plays, confirms outcomes, corrects scores, issues invitations, and manages membership.
 - Accepting a challenge takes the opposing position and consumes one slot. Locking the play or reaching the challenge deadline stops acceptance. Confirming a locked play scores every accepted slot once, and can include more than one outcome.
 - Standings are game-scoped. Keep completed games immutable and start new games at zero. Keep the interface touch-friendly and usable at mobile widths. Maintain reduced-motion support and visible keyboard focus.
+- Live data may prefill a locked play’s outcomes after David picks the matching feed entry. Keep locking and confirmation manual. Keep feed credentials server-side and preserve the manual result path when feed data is missing or provisional.
 
 ## Future Supabase adapter
 

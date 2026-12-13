@@ -17,6 +17,11 @@ export type Game = {
   started: number; participants: string[]; play: number; locked: boolean
   challenges: Challenge[]; corrections: Correction[]; rounds: Round[]
   outcomes?: Prediction[]
+  playOutcomes?: { [play: number]: Prediction[] }
+  demoSnap?: number
+  demoSnapAtLock?: number
+  liveGameId?: number
+  liveResults?: { [play: number]: number }
 }
 export type Result = { game: Game; ended: number }
 export type Notice = { id: string; title: string; message: string; time: number; recipients: string[]; read: string[] }
@@ -86,15 +91,20 @@ export function lockPlay(game: Game): Game {
   if (game.kind !== 'nfl' || game.locked) return game
   return {
     ...game, locked: true,
+    demoSnapAtLock: game.demoSnap ?? 0,
     challenges: game.challenges.map(challenge => challenge.status === 'open'
       ? { ...challenge, status: challenge.accepted.length ? 'locked' : 'expired' } : challenge),
   }
 }
 
-export function confirmPlay(game: Game, outcomes: Prediction[]): Game {
+export function confirmPlay(game: Game, outcomes: Prediction[], sourcePlay?: number): Game {
   if (game.kind !== 'nfl' || !game.locked) return game
+  if (sourcePlay !== undefined && (!game.liveGameId || !Number.isSafeInteger(sourcePlay) || sourcePlay < 1
+    || Object.values(game.liveResults ?? {}).includes(sourcePlay))) return game
   return {
     ...game, locked: false, play: game.play + 1, outcomes,
+    playOutcomes: { ...game.playOutcomes, [game.play]: outcomes },
+    ...(sourcePlay === undefined ? {} : { liveResults: { ...game.liveResults, [game.play]: sourcePlay } }),
     challenges: game.challenges.map(challenge => challenge.status === 'locked' && challenge.play === game.play
       ? { ...challenge, status: 'resolved', correct: outcomes.includes(challenge.prediction) } : challenge),
   }

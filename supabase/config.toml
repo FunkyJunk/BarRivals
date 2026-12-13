@@ -1,0 +1,4 @@
+project_id = "barrivals"
+
+[functions.nfl-live]
+verify_jwt = true

@@ -1,11 +1,17 @@
-import { useEffect, useRef, useState, type FormEvent, type ReactNode } from 'react'
+import { useEffect, useMemo, useRef, useState, type FormEvent, type ReactNode } from 'react'
 import QRCode from 'qrcode'
 import { ArrowRight, Bell, CalendarDays, Check, ChevronDown, ChevronRight, CircleHelp, Clock3, Flag, History, House, LockKeyhole, Play, Plus, QrCode, Swords, Target, Trophy, Users, X } from 'lucide-react'
 import { acceptChallenge, advanceClock, answerRound, confirmPlay, createId, isAdmin, lockPlay, newGame, owner, participant, predictions, questions, score, standings, startRound, winRate, type Challenge, type Game, type Member, type Prediction, type State } from './game'
 import { isDemoStorage, loadDemo, readDemo, saveDemo } from './demo'
+import { Broadcast } from './Broadcast'
+import { ChallengeHistory } from './ChallengeHistory'
+import { demoBroadcast, demoFrames } from './football'
+import type { LiveClient, LiveMatch } from './live'
+import type { LiveBroadcast, LiveMatchup, LivePlayPicker } from './LivePanels'
 
 const base = import.meta.env.BASE_URL
 const version = '0.1.0'
+const playerKey = import.meta.env.MODE === 'private' ? 'barrivals.private.player' : 'barrivals.player'
 const matchups = [['Kansas City', 'Buffalo'], ['Baltimore', 'Cincinnati'], ['Philadelphia', 'Dallas'], ['Detroit', 'Green Bay']]
 const nav = [{ id: 'home', label: 'Home', icon: House }, { id: 'game', label: 'Game', icon: Swords }, { id: 'standings', label: 'Standings', icon: Trophy }, { id: 'club', label: 'Club', icon: Users }] as const
 type Page = typeof nav[number]['id']
@@ -45,17 +51,24 @@ function Standings({ game, members, compact }: { game: Game; members: Member[]; 
   </table></div>
 }
 
-export default function App() {
+type PrivateFeatures = { client: LiveClient; Matchup: typeof LiveMatchup; PlayPicker: typeof LivePlayPicker; Gamecast: typeof LiveBroadcast }
+
+export default function App({ privateFeatures }: { privateFeatures?: PrivateFeatures }) {
+  const features = import.meta.env.MODE === 'private' ? privateFeatures : undefined
+  const live = features?.client
   const [state, setState] = useState(loadDemo)
   const latest = useRef(state)
-  const [player, setPlayer] = useState(() => sessionStorage.getItem('barrivals.player') || owner)
+  const [player, setPlayer] = useState(() => sessionStorage.getItem(playerKey) || owner)
   const [page, setPage] = useState<Page>('home')
   const [sheet, setSheet] = useState<Sheet | null>(null)
   const [now, setNow] = useState(Date.now)
   const [toast, setToast] = useState('')
   const [picked, setPicked] = useState<Prediction[]>([])
+  const [confirming, setConfirming] = useState<{ id: string; play: number }>()
+  const [sourcePlay, setSourcePlay] = useState<number>()
   const [gameKind, setGameKind] = useState<Game['kind']>('nfl')
   const [matchup, setMatchup] = useState('0')
+  const [liveMatch, setLiveMatch] = useState<LiveMatch>()
   const [selectedGame, setSelectedGame] = useState('')
   const [headToHead, setHeadToHead] = useState('')
   const [inviteToken, setInviteToken] = useState('')
@@ -89,6 +102,10 @@ export default function App() {
   }
 
   const game = state.game && advanceClock(state.game, now)
+  const liveGameId = game?.liveGameId
+  const fetchPlays = useMemo(() => live && liveGameId
+    ? (signal: AbortSignal) => live.plays(liveGameId, signal)
+    : undefined, [live, liveGameId])
   const me = state.members.find(member => member.id === player)
   const hasAccess = me?.status === 'approved'
   const host = isAdmin(player)
@@ -125,7 +142,7 @@ export default function App() {
 
   function switchPlayer(id: string) {
     setPlayer(id)
-    sessionStorage.setItem('barrivals.player', id)
+    sessionStorage.setItem(playerKey, id)
     setSheet(null)
   }
 
@@ -145,16 +162,18 @@ export default function App() {
   function start(event: FormEvent<HTMLFormElement>) {
     event.preventDefault()
     const data = new FormData(event.currentTarget)
-    const teams = matchup === 'custom'
+    const linked = gameKind === 'nfl' && matchup === 'live' ? live && liveMatch : undefined
+    const teams = linked?.teams ?? (matchup === 'custom'
       ? [String(data.get('away')).trim(), String(data.get('home')).trim()] as [string, string]
-      : matchups[Number(matchup)] as [string, string]
-    if (gameKind === 'nfl' && (!teams.every(Boolean) || teams[0].toLowerCase() === teams[1].toLowerCase())) {
-      setToast('Enter two different teams.')
+      : matchups[Number(matchup)] as [string, string] | undefined)
+    if (gameKind === 'nfl' && (!teams?.every(Boolean) || teams[0].toLowerCase() === teams[1].toLowerCase())) {
+      setToast(matchup === 'live' ? 'Choose an NFLMeta matchup.' : 'Enter two different teams.')
       return
     }
     update((current, time) => {
       if (!host || current.game) return current
       const next = newGame(gameKind, current.members, time, gameKind === 'nfl' ? teams : undefined)
+      if (linked) next.liveGameId = linked.id
       return { ...current, game: next, notices: notify(current, time, 'Game started', next.title, next.participants) }
     }, success => { if (success) { setSheet(null); navigate('game') } })
   }
@@ -195,11 +214,23 @@ export default function App() {
   function confirm(event: FormEvent<HTMLFormElement>) {
     event.preventDefault()
     update((current, time) => {
-      if (!host || !current.game?.locked || current.game.id !== game?.id || current.game.play !== game.play) return current
+      if (!host || !current.game?.locked || current.game.id !== confirming?.id || current.game.play !== confirming.play) return current
       const active = current.game
-      return { ...current, game: confirmPlay(active, picked),
+      const next = confirmPlay(active, picked, sourcePlay)
+      if (next === active) return current
+      return { ...current, game: next,
         notices: notify(current, time, `Play ${active.play} confirmed`, picked.join(' · ') || 'No listed outcome', active.participants) }
-    }, success => { if (success) { setSheet(null); setToast('Result confirmed. Standings updated.') } })
+    }, success => {
+      if (success) { setSheet(null); setToast('Result confirmed. Standings updated.') }
+      else setToast('This play is no longer available to confirm.')
+    })
+  }
+
+  function openConfirmation(active: Game) {
+    setConfirming({ id: active.id, play: active.play })
+    setPicked([])
+    setSourcePlay(undefined)
+    setSheet('confirm')
   }
 
   function correct(event: FormEvent<HTMLFormElement>) {
@@ -290,7 +321,21 @@ export default function App() {
         {taken ? <span className="positive"><Check size={15} /> Accepted</span> : available && playing && player !== challenge.author &&
           <button className="btn tiny secondary" title={`Take the opposing position on ${challenge.prediction.toLowerCase()}`} onClick={() => changeGame((active, time) => acceptChallenge(active, challenge.id, player, time), false, 'Challenge accepted.')}>Accept <ArrowRight size={15} /></button>}
       </div>
+      <p className="challenge-opponents">{challenge.accepted.length
+        ? `Opposed by ${challenge.accepted.map(memberName).join(', ')}`
+        : 'No opponents yet'}</p>
     </article>
+  }
+
+  function renderBroadcast() {
+    if (game?.kind !== 'nfl' || !game.teams) return null
+    if (game.liveGameId && features) return <features.Gamecast key={game.liveGameId} now={now} client={features.client} gameId={game.liveGameId} />
+    if (live) return null
+    const snap = game.demoSnap ?? 0
+    const last = snap >= demoFrames.length - 1
+    return <Broadcast snapshot={demoBroadcast(snap, game.teams)} demo controls={host && <button className="btn secondary" disabled={last}
+      onClick={() => changeGame(active => (active.demoSnap ?? 0) === snap && !last
+        ? { ...active, demoSnap: snap + 1 } : active, true)}><Play size={16} />{last ? 'Demo drive finished' : 'Next demo play'}</button>} />
   }
 
   function renderHero() {
@@ -351,9 +396,10 @@ export default function App() {
       </Panel> : !hasAccess ? <Panel title={me?.status === 'pending' ? 'Waiting for approval' : 'Membership unavailable'} icon={<Users size={21} />}>
         <p className="empty">{me?.status === 'pending' ? 'David will review your membership request.' : 'Ask David about your membership.'}</p>
       </Panel> : <>
-        <div className="page-head"><div><h1>{titles[page]}</h1><p>{subtitles[page]}</p></div><span className="demo-label"><i /> LOCAL DEMO</span></div>
+        <div className="page-head"><div><h1>{titles[page]}</h1><p>{subtitles[page]}</p></div><span className="demo-label"><i /> {live ? 'PRIVATE NFL' : 'LOCAL DEMO'}</span></div>
         {page === 'home' && <>
           {renderHero()}
+          {renderBroadcast()}
           <div className="dashboard">
             <div className="column">
               <Panel title="Online members" icon={<Users size={19} />} extra={<span className="pill live"><i />{online.length} ONLINE</span>}>
@@ -372,7 +418,7 @@ export default function App() {
               <Panel title="Current standings" icon={<Trophy size={19} />} extra={<button className="text-btn" onClick={() => navigate('standings')}>View all <ChevronRight size={15} /></button>}>
                 {game ? <Standings game={game} members={state.members} compact /> : <p className="empty">Standings open when a game starts.</p>}
               </Panel>
-              {game?.kind === 'nfl' && <Panel title="Play challenges" icon={<Swords size={19} />} extra={<button className="text-btn" onClick={() => navigate('game')}>Game room <ChevronRight size={15} /></button>}>
+              {game?.kind === 'nfl' && <Panel title="Play challenges" icon={<Swords size={19} />} extra={<button className="text-btn" onClick={() => navigate('game')}>Game &amp; results <ChevronRight size={15} /></button>}>
                 <div className="challenge-list">{challenges.length ? challenges.slice(0, 2).map(renderChallenge) : <p className="muted">No challenges for this play yet.</p>}</div>
               </Panel>}
             </div>
@@ -382,15 +428,17 @@ export default function App() {
           {renderHero()}
           {game && host && <div className="host-controls">
             {game.kind === 'nfl' && (game.locked
-              ? <button className="btn secondary" onClick={() => { setPicked([]); setSheet('confirm') }}><Check size={17} /> Confirm result</button>
-              : <button className="btn secondary" onClick={() => changeGame(lockPlay, true, 'Play locked.')}><LockKeyhole size={16} /> Lock play</button>)}
+              ? <button className="btn secondary" onClick={() => openConfirmation(game)}><Check size={17} /> Confirm result</button>
+              : <button className="btn secondary" onClick={() => changeGame(active => active.play === game.play ? lockPlay(active) : active, true, 'Play locked.')}><LockKeyhole size={16} /> Lock play</button>)}
             <button className="btn quiet" onClick={() => setSheet('end')}><Flag size={16} /> End game</button>
           </div>}
+          {renderBroadcast()}
           {game?.kind === 'nfl' && <Panel title={`Play ${game.play} challenges`} icon={<Swords size={19} />} extra={playing && !game.locked &&
             <button className="btn primary tiny" onClick={() => setSheet('challenge')}><Plus size={17} /> New challenge</button>}>
             <div className="challenge-list">{challenges.length ? challenges.map(renderChallenge) : <p className="muted">{game.locked ? 'This play is locked.' : 'No challenges for this play yet.'}</p>}</div>
             {game.outcomes && <p className="result-line">Last play · {game.outcomes.join(', ') || 'No listed outcome'}</p>}
           </Panel>}
+          {game?.kind === 'nfl' && <ChallengeHistory game={game} members={state.members} />}
           {game?.kind === 'trivia' && renderTrivia()}
         </>}
         {page === 'standings' && <div className="column">
@@ -448,7 +496,9 @@ export default function App() {
           <button type="button" aria-pressed={gameKind === 'trivia'} className={`option ${gameKind === 'trivia' ? 'chosen' : ''}`} onClick={() => setGameKind('trivia')}><CircleHelp size={18} /> Trivia</button></div>
         {gameKind === 'nfl' && <><label>Matchup<select value={matchup} onChange={event => setMatchup(event.target.value)}>
           {matchups.map((teams, i) => <option key={teams[0]} value={i}>{teams.join(' vs ')}</option>)}<option value="custom">Enter teams manually</option>
-        </select></label>{matchup === 'custom' && <div className="field-grid"><label>Away team<input name="away" required maxLength={44} /></label><label>Home team<input name="home" required maxLength={44} /></label></div>}</>}
+          {live && <option value="live">Choose from NFLMeta</option>}
+        </select></label>{matchup === 'custom' && <div className="field-grid"><label>Away team<input name="away" required maxLength={44} /></label><label>Home team<input name="home" required maxLength={44} /></label></div>}
+        {features && matchup === 'live' && <features.Matchup fetchGames={features.client.games} selected={liveMatch} onSelect={setLiveMatch} />}</>}
         <button className="btn primary"><Play size={17} /> Start {gameKind === 'nfl' ? 'NFL' : 'trivia'} game</button>
       </form>}
       {sheet === 'challenge' && game && <form className="form" onSubmit={post}>
@@ -458,7 +508,13 @@ export default function App() {
           <label>Expires after<select name="duration" defaultValue="60"><option value="30">30 seconds</option><option value="60">1 minute</option><option value="120">2 minutes</option><option value="180">3 minutes</option></select></label></div>
         <button className="btn primary" disabled={game.participants.length < 2}><Plus size={17} /> Post challenge</button>
       </form>}
-      {sheet === 'confirm' && <form className="form" onSubmit={confirm}><p className="muted">Select every outcome that happened on play {game?.play}. Leave all unchecked if none apply.</p>
+      {sheet === 'confirm' && <form className="form" onSubmit={confirm}><p className="muted">Select every outcome that happened on play {confirming?.play}. Leave all unchecked if none apply.</p>
+        {!live && game?.locked && game.id === confirming?.id && game.play === confirming.play &&
+          (game.demoSnap ?? 0) > (game.demoSnapAtLock ?? 0) && <button className="btn secondary" type="button"
+            onClick={() => setPicked(demoFrames[game.demoSnap ?? 0].outcomes)}>Use current demo play</button>}
+        {features && host && game?.locked && game.id === confirming?.id && game.play === confirming.play && fetchPlays &&
+          <features.PlayPicker fetchPlays={fetchPlays} used={Object.values(game.liveResults ?? {})} applied={sourcePlay}
+            onApply={(number, outcomes) => { setSourcePlay(number); setPicked(outcomes) }} />}
         <div className="answer-grid">{predictions.map(prediction => <label className="check-option" key={prediction}>
           <input type="checkbox" checked={picked.includes(prediction)} onChange={() => setPicked(current => current.includes(prediction)
             ? current.filter(item => item !== prediction) : [...current, prediction])} />{prediction}</label>)}</div>
@@ -472,7 +528,8 @@ export default function App() {
         <div className="field-grid"><label>Wins adjustment<input name="wins" type="number" step="1" defaultValue="0" required /></label><label>Losses adjustment<input name="losses" type="number" step="1" defaultValue="0" required /></label></div>
         <label>Reason<input name="reason" required maxLength={120} /></label><button className="btn primary">Save correction</button>
       </form>}
-      {sheet === 'history' && historyResult && <div className="form"><h3>{historyResult.game.title}</h3><Standings game={historyResult.game} members={state.members} /></div>}
+      {sheet === 'history' && historyResult && <div className="form"><h3>{historyResult.game.title}</h3><Standings game={historyResult.game} members={state.members} />
+        {historyResult.game.kind === 'nfl' && <ChallengeHistory game={historyResult.game} members={state.members} />}</div>}
       {sheet === 'invite' && <div className="form invite-content">
         <p className="muted">Open this invitation in the browser that created it. David must approve the request.</p>
         {qr && <img className="qr" src={qr} alt="QR code for the single-use demo invitation" />}

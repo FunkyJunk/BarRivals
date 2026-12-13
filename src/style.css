@@ -185,3 +185,47 @@ input[type=checkbox] { accent-color: var(--gold); width: 17px; height: 17px; }
 
 
 .sheet-status { margin-top: 12px; color: #ffe1a1; background: #352b1d; border-radius: 8px; padding: 9px 11px; font-size: 13px; }
+.live-picker { padding: 12px; border: 1px solid var(--stroke); border-radius: 10px; background: var(--surface); }
+.live-picker-heading { display: flex; align-items: center; justify-content: space-between; gap: 8px; flex-wrap: wrap; }
+
+.broadcast { margin-bottom: 17px; }
+.broadcast-body { display: grid; gap: 12px; padding: 16px 18px; }
+.broadcast-body > .btn { justify-self: start; }
+.scoreboard { display: grid; grid-template-columns: 1fr auto 1fr; align-items: stretch; gap: 8px; }
+.score-team, .game-clock { min-width: 0; display: grid; justify-items: center; align-content: center; gap: 4px; padding: 10px 7px; text-align: center; border-radius: 10px; border: 1px solid #363531; background: #22211f; }
+.score-team.side-0 { grid-column: 1; grid-row: 1; border-top-color: #d08066; }
+.score-team.side-1 { grid-column: 3; grid-row: 1; border-top-color: #7b9ec7; }
+.score-team > span { display: flex; align-items: center; justify-content: center; gap: 6px; max-width: 100%; font-size: 13px; font-weight: 750; overflow-wrap: anywhere; }
+.score-team i { width: 7px; height: 7px; flex: 0 0 7px; background: var(--gold); border-radius: 50%; }
+.score-team strong { font: 700 clamp(30px, 6vw, 46px)/.94 var(--display); }
+.game-clock { grid-column: 2; grid-row: 1; background: #191918; }
+.game-clock span { color: var(--muted); font-size: 11px; font-weight: 750; font-variant-numeric: tabular-nums; }
+.game-clock strong { color: var(--gold); font-size: clamp(11px, 3vw, 16px); }
+.field { display: grid; grid-template-columns: 8% 84% 8%; height: clamp(91px, 17vw, 138px); border: 1px solid #5d6f61; border-radius: 10px; overflow: hidden; background: #1b392b; }
+.endzone { background: repeating-linear-gradient(-45deg, #ffffff09 0 4px, transparent 4px 9px), #4d3029; }
+.endzone-home { background-color: #293b53; }
+.gridiron { position: relative; border-inline: 1px solid #b2c5b2a0; background: repeating-linear-gradient(90deg, #ffffff05 0 10%, #0000000b 10% 20%), linear-gradient(0deg, transparent 25%, #ffffff1c 25% 26%, transparent 26% 74%, #ffffff1c 74% 75%, transparent 75%); }
+.yard-line, .field-first, .field-ball { position: absolute; left: var(--mark); }
+.yard-line { top: 0; bottom: 0; width: 1px; background: #b2c5b25a; }
+.yard-line small { position: absolute; bottom: 5px; left: 50%; transform: translateX(-50%); font-size: 9px; color: #e5ede3; font-weight: 700; }
+.field-first { top: 0; bottom: 0; width: 2px; transform: translateX(-50%); background: #f1c468; }
+.field-ball { top: 45%; transform: translate(-50%, -50%); display: grid; place-items: center; width: 25px; height: 25px; border: 2px solid #fcf9ee; border-radius: 50%; background: #edeee5; color: #243528; box-shadow: 0 1px 6px #081a10b0; }
+.field-caption { display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 7px; font-size: 12px; }
+.field-caption > span { display: flex; align-items: center; gap: 6px; color: var(--muted); }
+.first-key { width: 12px; height: 2px; background: var(--gold); }
+.broadcast-play { color: #e1ddd2; font-size: 14px; line-height: 1.4; }
+.challenge-opponents { color: var(--muted); margin-top: 8px; font-size: 12px; overflow-wrap: anywhere; }
+.challenge-ledger { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 270px), 1fr)); gap: 10px; padding: 12px 16px; }
+.ledger-entry { display: grid; align-content: start; gap: 8px; }
+.ledger-outcomes { color: var(--muted); font-size: 12px; }
+.ledger-players { padding: 0; margin: 0; list-style: none; }
+.ledger-players li { display: flex; align-items: baseline; justify-content: space-between; gap: 8px; border-top: 1px solid #373631; padding: 7px 0; font-size: 13px; }
+.ledger-players li small { color: var(--muted); margin-left: 4px; }
+.ledger-players li > span:last-child { flex-shrink: 0; }
+.negative { color: #edaa9d; }
+.shell > .panel + .panel { margin-top: 15px; }
+@media (max-width: 390px) {
+  .broadcast-body { padding-inline: 11px; }
+  .scoreboard { gap: 5px; }
+  .score-team > span { font-size: 12px; }
+}

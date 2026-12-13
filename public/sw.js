@@ -6,7 +6,8 @@ const index = new URL('index.html', scope).href
 
 self.addEventListener('install', event => {
   event.waitUntil(caches.open(cacheName).then(cache =>
-    cache.addAll(assets.map(asset => new Request(new URL(asset, scope), { cache: 'reload' })))))
+    cache.addAll(assets.map(asset => new Request(new URL(asset, scope), { cache: 'reload' }))))
+    .then(() => self.skipWaiting()))
 })
 
 self.addEventListener('activate', event => {

@@ -5,8 +5,11 @@
   "type": "module",
   "scripts": {
     "dev": "vite",
+    "dev:private": "vite --mode private --port 5174 --strictPort",
     "build": "tsc --noEmit && vite build && node scripts/precache.mjs",
+    "build:private": "tsc --noEmit && vite build --mode private --outDir dist-private",
     "preview": "vite preview",
+    "preview:private": "vite preview --mode private --outDir dist-private --port 4175 --strictPort",
     "test": "node --test tests/*.test.mjs"
   },
   "dependencies": {

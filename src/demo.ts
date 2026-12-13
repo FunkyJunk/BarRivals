@@ -12,6 +12,7 @@ export function seed(): State {
   const now = Date.now()
   const game = newGame('nfl', players, now, ['Kansas City', 'Buffalo'])
   game.play = 4
+  game.playOutcomes = { 1: ['Pass', 'First down'], 2: ['Run'], 3: ['Run'] }
   game.challenges = [
     { id: 'seed-1', author: 'david', prediction: 'First down', limit: 2, accepted: ['mike', 'scott'], expires: now, play: 1, status: 'resolved', correct: true },
     { id: 'seed-2', author: 'mike', prediction: 'Run', limit: 2, accepted: ['chris', 'jordan'], expires: now, play: 2, status: 'resolved', correct: true },
@@ -20,6 +21,7 @@ export function seed(): State {
   ]
   const previous = newGame('nfl', players, now - 172_800_000, ['Baltimore', 'Cincinnati'])
   previous.challenges = [{ ...game.challenges[0], id: 'prior-1', author: 'scott', accepted: ['david', 'jordan'] }]
+  previous.playOutcomes = { 1: ['Pass', 'First down'] }
   return {
     members: players, game, history: [{ game: previous, ended: previous.started + 7_200_000 }], invites: [],
     notices: [{
@@ -29,7 +31,7 @@ export function seed(): State {
   }
 }
 
-const key = 'barrivals.demo.v1'
+const key = import.meta.env.MODE === 'private' ? 'barrivals.private.v1' : 'barrivals.demo.v1'
 export function readDemo() {
   try {
     const saved = localStorage.getItem(key)
@@ -52,4 +54,8 @@ export function isDemoStorage(event: StorageEvent) {
   return event.key === key
 }
 
-export function loadDemo() { return readDemo() ?? seed() }
+export function loadDemo(): State {
+  return readDemo() ?? (import.meta.env.MODE === 'private'
+    ? { members: players, game: null, history: [], notices: [], invites: [] }
+    : seed())
+}
